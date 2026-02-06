@@ -1,24 +1,33 @@
-.idea
-.vscode
-# data
+# 1. 忽略大型模型权重文件 (极其重要，防止提交几个GB的数据)
+**/d3LLM_Dream/
+**/d3LLM_LLaDA/
+**/d3LLM_Dream_Coder/
+*.bin
+*.safetensors
+*.pth
+
+# 2. 忽略评估过程中产生的临时数据
+**/eval_tmp/
+**/evals_results/
+**/eval_instruct/eval_tmp/
+**/utils_LLaDA/eval_tmp/
+
+# 3. 忽略 Python 运行环境和缓存
 __pycache__/
-logs/
-wandb/
-evals_results/
-.hf_cache/
-try.py
-trajectory_output/
-output_model/
-output_models/
-sample_llada.json
-output_reproduce/
-eval_results/
-eval_tmp/
-eval_results_llada/
-d3llm_train_used.yaml
-d3llm/d3llm_DREAM/distill_2_training/d3llm_train_used.yaml
-d3llm/d3llm_LLaDA/distill_2_training/d3llm_train_used.yaml
-cache/
-coder_data/
-.gradio
-null/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# 4. 忽略日志和系统文件
+*.log
+.DS_Store
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+# 5. 忽略数据文件
+data/
