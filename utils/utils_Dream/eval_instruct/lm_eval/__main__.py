@@ -429,6 +429,8 @@ def cli_evaluate(args: Union[argparse.Namespace, None] = None) -> None:
         cache_requests=args.cache_requests
     )
 
+    print("####################################over11")
+
     results = evaluator.simple_evaluate(
         model=args.model,
         model_args=args.model_args,
@@ -506,6 +508,7 @@ def cli_evaluate(args: Union[argparse.Namespace, None] = None) -> None:
         if args.wandb_args:
             # Tear down wandb run once all the logging is done.
             wandb_logger.run.finish()
+
 
 
 if __name__ == "__main__":

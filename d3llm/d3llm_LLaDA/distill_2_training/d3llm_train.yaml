@@ -42,7 +42,7 @@ lora:
     task_type: "CAUSAL_LM"
 
 distillation:
-    trajectory_dataset_path: "d3LLM/trajectory_data_llada_32" # Path to trajectory dataset
+    trajectory_dataset_path: "/home/u-shengbf/Codes/d3LLM/data/trajectory_data_dream_32" # Path to trajectory dataset
     max_length: 384 # Maximum sequence length for training
     use_naive_random_mask: false # If true: use naive random masking baseline instead of trajectory selection
     use_complementary_loss: true # If true: add complementary CE loss (dParallel style)

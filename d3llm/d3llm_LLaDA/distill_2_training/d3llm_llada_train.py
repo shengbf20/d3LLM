@@ -28,35 +28,35 @@ def override_config(config: Dict[str, Any], overrides: List[str]) -> Dict[str, A
     """Override config values from command line args like 'training.learning_rate=0.000001'"""
     for override in overrides:
         # Skip DeepSpeed/distributed training args (--local_rank, etc.)
-        if override.startswith('--') or '=' not in override:
+        if override.startswith("--") or "=" not in override:
             continue
-        key_path, value = override.split('=', 1)
-        keys = key_path.split('.')
-        
+        key_path, value = override.split("=", 1)
+        keys = key_path.split(".")
+
         # Navigate to nested dict
         target = config
         for key in keys[:-1]:
             target = target.setdefault(key, {})
-        
+
         # Convert value to appropriate type
         final_key = keys[-1]
         old_value = target.get(final_key)
-        
+
         # Try literal_eval for lists/dicts (e.g., "[16,32,32]")
-        if isinstance(old_value, (list, dict)) or value.startswith(('[', '{')):
+        if isinstance(old_value, (list, dict)) or value.startswith(("[", "{")):
             try:
                 target[final_key] = literal_eval(value)
             except (ValueError, SyntaxError):
                 target[final_key] = value
         elif isinstance(old_value, bool):
-            target[final_key] = value.lower() in ('true', '1', 'yes')
+            target[final_key] = value.lower() in ("true", "1", "yes")
         elif isinstance(old_value, int):
             target[final_key] = int(value)
         elif isinstance(old_value, float):
             target[final_key] = float(value)
         else:
             target[final_key] = value
-    
+
     return config
 
 
@@ -110,17 +110,25 @@ def prepare_model(config: Dict[str, Any]):
         lora_config = LoraConfig(
             r=lora_config_dict.get("r", 128),
             lora_alpha=lora_config_dict.get("lora_alpha", 128),
-            target_modules=lora_config_dict.get("target_modules", [
-                "q_proj", "k_proj", "v_proj", "o_proj",
-                "gate_proj", "up_proj", "down_proj"
-            ]),
+            target_modules=lora_config_dict.get(
+                "target_modules",
+                [
+                    "q_proj",
+                    "k_proj",
+                    "v_proj",
+                    "o_proj",
+                    "gate_proj",
+                    "up_proj",
+                    "down_proj",
+                ],
+            ),
             lora_dropout=lora_config_dict.get("lora_dropout", 0.0),
             bias=lora_config_dict.get("bias", "none"),
-            task_type=lora_config_dict.get("task_type", "CAUSAL_LM")
+            task_type=lora_config_dict.get("task_type", "CAUSAL_LM"),
         )
-        
+
         model = get_peft_model(model, lora_config)
-        
+
         # Print the number of trainable parameters
         model.print_trainable_parameters()
         print("=" * 80)
@@ -132,38 +140,40 @@ def prepare_model(config: Dict[str, Any]):
     return model, tokenizer
 
 
-def select_trajectory_by_ratio(trajectories, mask_ratio, mask_token_id, block_start, block_end):
+def select_trajectory_by_ratio(
+    trajectories, mask_ratio, mask_token_id, block_start, block_end
+):
     """Select the trajectory step with mask ratio closest to target mask ratio in the current block
-    
+
     Args:
         trajectories: List of trajectory steps (each step is a full sequence)
         mask_ratio: Target mask ratio [0, 1]
         mask_token_id: ID of the mask token (not used, kept for API compatibility)
         block_start: Start index of current block
         block_end: End index of current block
-    
+
     Returns:
         The trajectory step with the closest mask ratio in the specified block region
     """
     if not trajectories or len(trajectories) == 0:
         return None
-    
+
     # Trajectories are ordered by denoising steps (from fully masked to clean)
     # Calculate the target number of unmasked tokens in the current block
     block_length = block_end - block_start
     num_unmasked = int((1 - mask_ratio) * block_length)
-    
+
     # Map to trajectory index: earlier steps have more masks
     # index = block_start + number of unmasked tokens so far
     target_idx = block_start + num_unmasked
     target_idx = min(target_idx, len(trajectories) - 1)
-    
+
     return trajectories[target_idx]
 
 
 def naive_random_mask(trajectories, mask_ratio, mask_token_id, block_start, block_end):
     """Baseline: randomly mask final trajectory by mask_ratio in specified block region"""
-    
+
     return None
 
 
@@ -187,7 +197,7 @@ def forward_process_with_trajectory(
     2. Sample a trajectory step based on mask ratio (for the current block)
     3. Use trajectory tokens for the current block region
     4. Compute loss ONLY on masked positions in the current block
-    
+
     Args:
         mask_ratio: The mask ratio for current training step (linearly increases from min to max during training)
         use_naive_random_mask: If True, use naive random masking baseline instead of trajectory selection
@@ -199,7 +209,11 @@ def forward_process_with_trajectory(
     noisy_batch = input_ids.clone()  # Start with clean target
     noisy_batch_rev = input_ids.clone() if use_complementary_loss else None
     masked_indices = torch.zeros_like(input_ids, dtype=torch.bool)
-    masked_indices_rev = torch.zeros_like(input_ids, dtype=torch.bool) if use_complementary_loss else None
+    masked_indices_rev = (
+        torch.zeros_like(input_ids, dtype=torch.bool)
+        if use_complementary_loss
+        else None
+    )
 
     for i in range(b):
         prompt_len = prompt_lengths[i].item()
@@ -224,9 +238,17 @@ def forward_process_with_trajectory(
             t = mask_ratio
 
             # Get trajectory using selected method
-            traj_fn = naive_random_mask if use_naive_random_mask else select_trajectory_by_ratio
+            traj_fn = (
+                naive_random_mask
+                if use_naive_random_mask
+                else select_trajectory_by_ratio
+            )
             traj_step = traj_fn(
-                trajectory_batch[i], t, mask_token_id, mask_start - prompt_len, mask_end - prompt_len
+                trajectory_batch[i],
+                t,
+                mask_token_id,
+                mask_start - prompt_len,
+                mask_end - prompt_len,
             )
 
             # DEBUG
@@ -243,25 +265,29 @@ def forward_process_with_trajectory(
             if traj_step is not None and len(traj_step) == l:
                 # Use trajectory to extract mask information
                 traj_tensor = torch.tensor(traj_step, device=device, dtype=torch.long)
-                seg_mask = (traj_tensor[mask_start:mask_end] == mask_token_id)
+                seg_mask = traj_tensor[mask_start:mask_end] == mask_token_id
             else:
                 # Fallback to random masking
                 p_mask = (1 - eps) * t + eps
                 seg_mask = torch.rand(seg_len, device=device) < p_mask
-            
+
             # Apply mask
             masked_indices[i, mask_start:mask_end] = seg_mask
             if use_complementary_loss:
                 masked_indices_rev[i, mask_start:mask_end] = ~seg_mask
-            
+
             noisy_batch[i, mask_start:mask_end] = torch.where(
-                masked_indices[i, mask_start:mask_end], mask_token_id, input_ids[i, mask_start:mask_end]
+                masked_indices[i, mask_start:mask_end],
+                mask_token_id,
+                input_ids[i, mask_start:mask_end],
             )
             if use_complementary_loss:
                 noisy_batch_rev[i, mask_start:mask_end] = torch.where(
-                    masked_indices_rev[i, mask_start:mask_end], mask_token_id, input_ids[i, mask_start:mask_end]
+                    masked_indices_rev[i, mask_start:mask_end],
+                    mask_token_id,
+                    input_ids[i, mask_start:mask_end],
                 )
-            
+
             # Mask future tokens
             noisy_batch[i, mask_end:l] = mask_token_id
             if use_complementary_loss:
@@ -299,47 +325,49 @@ class DLMTrainer(Trainer):
         self.use_naive_random_mask = use_naive_random_mask
         self.use_complementary_loss = use_complementary_loss
         self.trajectory_dataset = trajectory_dataset
-    
+
     def get_current_block_size(self):
         """Calculate current block size based on epoch progress (linear interpolation)
-        
-        Within each epoch, block size increases linearly from progressive_block_sizes[i] 
+
+        Within each epoch, block size increases linearly from progressive_block_sizes[i]
         to progressive_block_sizes[i+1].
-        
+
         Returns:
             int: Current block size
         """
         if self.state.epoch is None:
             return self.progressive_block_sizes[0]
-        
+
         current_epoch = self.state.epoch
         num_epochs = self.args.num_train_epochs
-        
+
         # Calculate which epoch interval we're in
         epoch_idx = int(current_epoch)
         epoch_idx = min(epoch_idx, len(self.progressive_block_sizes) - 1)
-        
+
         # Get start and end block sizes for this epoch
         start_block_size = self.progressive_block_sizes[epoch_idx]
-        
+
         # If this is the last epoch or only one block size, use current
         if epoch_idx >= len(self.progressive_block_sizes) - 1:
             return int(start_block_size)
-        
+
         end_block_size = self.progressive_block_sizes[epoch_idx + 1]
-        
+
         # Linear interpolation within the epoch
         epoch_progress = current_epoch - epoch_idx  # 0.0 to 1.0 within current epoch
-        interpolated_size = start_block_size + epoch_progress * (end_block_size - start_block_size)
-        
+        interpolated_size = start_block_size + epoch_progress * (
+            end_block_size - start_block_size
+        )
+
         return int(interpolated_size)
-    
+
     def get_current_mask_ratio(self):
         """Calculate current mask ratio based on training progress (linear schedule)
-        
+
         The mask ratio increases linearly from min_mask_ratio to max_mask_ratio
         over the course of training (based on global steps for finer granularity).
-        
+
         Returns:
             float: Current mask ratio
         """
@@ -347,97 +375,109 @@ class DLMTrainer(Trainer):
         if self.state.max_steps > 0:
             current_step = self.state.global_step
             total_steps = self.state.max_steps
-            
+
             # Linear interpolation from min to max
             progress = min(current_step / total_steps, 1.0)  # 0.0 to 1.0
-            current_ratio = self.min_mask_ratio + progress * (self.max_mask_ratio - self.min_mask_ratio)
-            
+            current_ratio = self.min_mask_ratio + progress * (
+                self.max_mask_ratio - self.min_mask_ratio
+            )
+
             return current_ratio
         else:
             # Fallback to min_mask_ratio if step info not available
             return self.min_mask_ratio
-    
+
     def _get_gpu_stats(self):
         """Get GPU memory and utilization statistics"""
         try:
             # Try gpustat first (more readable)
             import json
+
             result = subprocess.run(
-                ['gpustat', '--json'],
-                capture_output=True,
-                text=True,
-                timeout=5
+                ["gpustat", "--json"], capture_output=True, text=True, timeout=5
             )
             if result.returncode == 0:
                 gpu_data = json.loads(result.stdout)
                 total_memory_used = 0
                 total_memory_total = 0
                 total_utilization = 0
-                num_gpus = len(gpu_data['gpus'])
-                
-                for gpu in gpu_data['gpus']:
-                    total_memory_used += gpu['memory.used']
-                    total_memory_total += gpu['memory.total']
-                    total_utilization += gpu['utilization.gpu']
-                
+                num_gpus = len(gpu_data["gpus"])
+
+                for gpu in gpu_data["gpus"]:
+                    total_memory_used += gpu["memory.used"]
+                    total_memory_total += gpu["memory.total"]
+                    total_utilization += gpu["utilization.gpu"]
+
                 if num_gpus > 0:
                     avg_memory_used = total_memory_used / num_gpus
                     avg_memory_total = total_memory_total / num_gpus
                     avg_utilization = total_utilization / num_gpus
-                    memory_percent = (total_memory_used / total_memory_total * 100) if total_memory_total > 0 else 0
-                    
+                    memory_percent = (
+                        (total_memory_used / total_memory_total * 100)
+                        if total_memory_total > 0
+                        else 0
+                    )
+
                     return {
-                        'gpu_memory_used_mb': avg_memory_used,
-                        'gpu_memory_total_mb': avg_memory_total,
-                        'gpu_memory_percent': memory_percent,
-                        'gpu_utilization_percent': avg_utilization,
-                        'num_gpus': num_gpus
+                        "gpu_memory_used_mb": avg_memory_used,
+                        "gpu_memory_total_mb": avg_memory_total,
+                        "gpu_memory_percent": memory_percent,
+                        "gpu_utilization_percent": avg_utilization,
+                        "num_gpus": num_gpus,
                     }
         except Exception:
             # Catch all exceptions from gpustat
             pass
-        
+
         # Fallback to nvidia-smi
         try:
             result = subprocess.run(
-                ['nvidia-smi', '--query-gpu=memory.used,memory.total,utilization.gpu', '--format=csv,noheader,nounits'],
+                [
+                    "nvidia-smi",
+                    "--query-gpu=memory.used,memory.total,utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
                 capture_output=True,
                 text=True,
-                timeout=5
+                timeout=5,
             )
             if result.returncode == 0:
-                lines = result.stdout.strip().split('\n')
+                lines = result.stdout.strip().split("\n")
                 total_memory_used = 0
                 total_memory_total = 0
                 total_utilization = 0
                 num_gpus = len(lines)
-                
+
                 for line in lines:
-                    parts = line.split(',')
+                    parts = line.split(",")
                     if len(parts) == 3:
                         total_memory_used += float(parts[0].strip())
                         total_memory_total += float(parts[1].strip())
                         total_utilization += float(parts[2].strip())
-                
+
                 if num_gpus > 0:
                     avg_memory_used = total_memory_used / num_gpus
                     avg_memory_total = total_memory_total / num_gpus
                     avg_utilization = total_utilization / num_gpus
-                    memory_percent = (total_memory_used / total_memory_total * 100) if total_memory_total > 0 else 0
-                    
+                    memory_percent = (
+                        (total_memory_used / total_memory_total * 100)
+                        if total_memory_total > 0
+                        else 0
+                    )
+
                     return {
-                        'gpu_memory_used_mb': avg_memory_used,
-                        'gpu_memory_total_mb': avg_memory_total,
-                        'gpu_memory_percent': memory_percent,
-                        'gpu_utilization_percent': avg_utilization,
-                        'num_gpus': num_gpus
+                        "gpu_memory_used_mb": avg_memory_used,
+                        "gpu_memory_total_mb": avg_memory_total,
+                        "gpu_memory_percent": memory_percent,
+                        "gpu_utilization_percent": avg_utilization,
+                        "num_gpus": num_gpus,
                     }
         except Exception:
             # Catch all exceptions from nvidia-smi
             pass
-        
+
         return None
-    
+
     def log(self, logs: Dict[str, float], *args, **kwargs) -> None:
         """Override log to add GPU statistics and current mask ratio"""
         # Get GPU stats and add to logs
@@ -452,19 +492,21 @@ class DLMTrainer(Trainer):
             #     print(f"  Avg Memory Used: {gpu_stats['gpu_memory_used_mb']:.0f} MB / {gpu_stats['gpu_memory_total_mb']:.0f} MB ({gpu_stats['gpu_memory_percent']:.1f}%)")
             #     print(f"  Avg GPU Utilization: {gpu_stats['gpu_utilization_percent']:.1f}%")
             #     print(f"{'='*60}\n")
-        
+
         # Add current mask ratio and block size to logs
-        logs['mask_ratio'] = self.get_current_mask_ratio()
-        logs['block_size'] = self.get_current_block_size()
-        
+        logs["mask_ratio"] = self.get_current_mask_ratio()
+        logs["block_size"] = self.get_current_block_size()
+
         # Call parent log method
         super().log(logs, *args, **kwargs)
 
-    def _maybe_log_save_evaluate(self, tr_loss, grad_norm, model, trial, epoch, *args, **kwargs):
+    def _maybe_log_save_evaluate(
+        self, tr_loss, grad_norm, model, trial, epoch, *args, **kwargs
+    ):
         """Override for logging and evaluation"""
         # Block size is now dynamically calculated per iteration via get_current_block_size()
         # No need to manually update self.current_block_size here
-        
+
         return super()._maybe_log_save_evaluate(
             tr_loss, grad_norm, model, trial, epoch, *args, **kwargs
         )
@@ -474,16 +516,18 @@ class DLMTrainer(Trainer):
         prompt_lengths = inputs["prompt_lengths"]
         full_lengths = inputs["full_lengths"]
         sample_indices = inputs["sample_idx"]
-        
+
         # Dynamically load trajectories from trajectory_dataset based on sample_idx
         trajectories = []
         for idx in sample_indices.cpu().tolist():
-            if self.trajectory_dataset is not None and idx < len(self.trajectory_dataset):
+            if self.trajectory_dataset is not None and idx < len(
+                self.trajectory_dataset
+            ):
                 traj = self.trajectory_dataset[idx]["trajectory"]
             else:
                 traj = []
             trajectories.append(traj)
-        
+
         # Get current mask ratio (progressively increases from min to max during training)
         current_mask_ratio = self.get_current_mask_ratio()
         # uniform from [current_mask_ratio, self.max_mask_ratio]
@@ -494,17 +538,30 @@ class DLMTrainer(Trainer):
 
         # Block-wise semi-autoregressive forward masking with trajectory
         if self.use_complementary_loss:
-            noisy_batch, noisy_batch_rev, masked_indices, masked_indices_rev = forward_process_with_trajectory(
-                input_ids, prompt_lengths, trajectories, full_lengths,
-                mask_token_id=self.mask_token_id, block_size=current_block_size,
-                mask_ratio=current_mask_ratio, use_naive_random_mask=self.use_naive_random_mask,
-                use_complementary_loss=True, debug=(self.state.global_step < 3),
+            noisy_batch, noisy_batch_rev, masked_indices, masked_indices_rev = (
+                forward_process_with_trajectory(
+                    input_ids,
+                    prompt_lengths,
+                    trajectories,
+                    full_lengths,
+                    mask_token_id=self.mask_token_id,
+                    block_size=current_block_size,
+                    mask_ratio=current_mask_ratio,
+                    use_naive_random_mask=self.use_naive_random_mask,
+                    use_complementary_loss=True,
+                    debug=(self.state.global_step < 3),
+                )
             )
         else:
             noisy_batch, masked_indices = forward_process_with_trajectory(
-                input_ids, prompt_lengths, trajectories, full_lengths,
-                mask_token_id=self.mask_token_id, block_size=current_block_size,
-                mask_ratio=current_mask_ratio, use_naive_random_mask=self.use_naive_random_mask,
+                input_ids,
+                prompt_lengths,
+                trajectories,
+                full_lengths,
+                mask_token_id=self.mask_token_id,
+                block_size=current_block_size,
+                mask_ratio=current_mask_ratio,
+                use_naive_random_mask=self.use_naive_random_mask,
                 debug=(self.state.global_step < 3),
             )
 
@@ -517,9 +574,13 @@ class DLMTrainer(Trainer):
             print(f"Prompt lengths: {prompt_lengths.tolist()}")
             print(f"Num trajectories: {len(trajectories)}")
             if len(trajectories) > 0:
-                print(f"First trajectory length: {len(trajectories[0]) if trajectories[0] else 'None'}")
+                print(
+                    f"First trajectory length: {len(trajectories[0]) if trajectories[0] else 'None'}"
+                )
                 if trajectories[0] and len(trajectories[0]) > 0:
-                    print(f"First trajectory[0] length: {len(trajectories[0][0]) if len(trajectories[0]) > 0 else 'Empty'}")
+                    print(
+                        f"First trajectory[0] length: {len(trajectories[0][0]) if len(trajectories[0]) > 0 else 'Empty'}"
+                    )
             print(f"{'='*60}\n")
 
         # Forward pass
@@ -529,14 +590,18 @@ class DLMTrainer(Trainer):
         # Cross-entropy loss on masked tokens
         ce_loss = 0.0 * logits.sum()
         if masked_indices.sum() > 0:
-            token_loss = F.cross_entropy(logits[masked_indices], input_ids[masked_indices], reduction='none')
+            token_loss = F.cross_entropy(
+                logits[masked_indices], input_ids[masked_indices], reduction="none"
+            )
             ce_loss = torch.sum(token_loss) / masked_indices.sum()
 
         # Complementary CE loss
         ce_loss_rev = 0.0 * logits.sum()
         if self.use_complementary_loss and masked_indices_rev.sum() > 0:
             logits_rev = model(input_ids=noisy_batch_rev).logits
-            ce_loss_rev = F.cross_entropy(logits_rev[masked_indices_rev], input_ids[masked_indices_rev])
+            ce_loss_rev = F.cross_entropy(
+                logits_rev[masked_indices_rev], input_ids[masked_indices_rev]
+            )
 
         # Entropy regularization on correctly predicted masked tokens
         entropy_loss = 0.0 * logits.sum()
@@ -562,13 +627,13 @@ def main():
 
     config_path = os.path.join(os.path.dirname(__file__), "d3llm_train.yaml")
     config = load_config(config_path)
-    
+
     # Override config from command line args
     config = override_config(config, sys.argv[1:])
-    
+
     # Save modified config as d3llm_train_used.yaml for backup
     used_config_path = os.path.join(os.path.dirname(__file__), "d3llm_train_used.yaml")
-    with open(used_config_path, 'w', encoding='utf-8') as f:
+    with open(used_config_path, "w", encoding="utf-8") as f:
         yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
 
     # Print all configuration parameters
@@ -576,44 +641,45 @@ def main():
     print("Configuration Parameters:")
     print(f"=" * 80)
     import json
+
     print(json.dumps(config, indent=2, ensure_ascii=False))
     print(f"=" * 80)
-    
+
     # Get SLURM job ID if available
     slurm_job_id = os.environ.get("SLURM_JOB_ID", "local")
-    
+
     # Use timestamp from environment (set by shell script) or generate new one
     timestamp = os.environ.get("TRAINING_TIMESTAMP")
     if not timestamp:
         # Fallback: generate timestamp if not provided by shell script
         san_diego_tz = ZoneInfo("America/Los_Angeles")
         timestamp = datetime.now(san_diego_tz).strftime("%m%d_%H%M%S")
-    
+
     base_output_dir = config["training"]["output_dir"]
     output_dir = f"{base_output_dir}_{slurm_job_id}_{timestamp}"
-    
+
     # Create W&B run name with the same format
     wandb_run_name = f"{os.path.basename(base_output_dir)}_{slurm_job_id}_{timestamp}"
-    
+
     # Update config with timestamped output_dir and run_name
     config["training"]["output_dir"] = output_dir
     config["training"]["run_name"] = wandb_run_name
-    
+
     print(f"=" * 80)
     print(f"SLURM Job ID: {slurm_job_id}")
     print(f"Output directory: {output_dir}")
     print(f"W&B Run name: {wandb_run_name}")
     print(f"=" * 80)
-    
+
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)
-    
+
     # Backup training code and config to output directory
     source_dir = os.path.dirname(__file__)  # d3llm_LLaDA/distill_2_training
     backup_dir = os.path.join(output_dir, "training_code_backup")
-    
+
     print(f"Backing up training code from {source_dir} to {backup_dir}...")
-    
+
     # Use copytree with dirs_exist_ok=True (Python 3.8+) to avoid removal issues
     try:
         shutil.copytree(source_dir, backup_dir, dirs_exist_ok=True)
@@ -621,7 +687,7 @@ def main():
     except Exception as e:
         print(f"Warning: Failed to backup training code: {e}")
         print(f"Continuing with training anyway...")
-    
+
     print(f"=" * 80)
 
     training_args = TrainingArguments(
@@ -636,39 +702,47 @@ def main():
     # 2. Load trajectory dataset and create mapping
     distill_config = config.get("distillation", {})
     trajectory_dataset_path = distill_config.get("trajectory_dataset_path")
-    
+
     if trajectory_dataset_path:
         # Handle relative path from script directory (only if it's a local path)
         if not os.path.isabs(trajectory_dataset_path):
-            potential_path = os.path.join(os.path.dirname(__file__), "..", trajectory_dataset_path)
+            potential_path = os.path.join(
+                os.path.dirname(__file__), "..", trajectory_dataset_path
+            )
             if os.path.exists(potential_path):
                 trajectory_dataset_path = potential_path
-        
+
         # Create cache directory and file path
         cache_dir = os.path.join(os.path.dirname(trajectory_dataset_path), "cache")
         os.makedirs(cache_dir, exist_ok=True)
-        
+
         # Generate cache key based on dataset path and max_length (important for preprocessing)
         max_length = distill_config.get("max_length", 512)
         cache_params = f"{trajectory_dataset_path}_maxlen{max_length}".encode()
         cache_key = hashlib.md5(cache_params).hexdigest()
         cache_file = os.path.join(cache_dir, f"trajectory_preprocessed_{cache_key}.pkl")
-        
+
         # Try to load preprocessed trajectory dataset from cache first
         if os.path.exists(cache_file):
             try:
-                print(f"Loading preprocessed trajectory dataset from cache: {cache_file}")
-                with open(cache_file, 'rb') as f:
+                print(
+                    f"Loading preprocessed trajectory dataset from cache: {cache_file}"
+                )
+                with open(cache_file, "rb") as f:
                     trajectory_dataset = pickle.load(f)
-                print(f"Successfully loaded {len(trajectory_dataset)} preprocessed samples from cache!")
+                print(
+                    f"Successfully loaded {len(trajectory_dataset)} preprocessed samples from cache!"
+                )
             except Exception as e:
                 print(f"Failed to load cache: {e}")
                 print(f"Will process dataset from scratch...")
                 trajectory_dataset = None
         else:
-            print(f"Preprocessed cache not found at {cache_file}. Processing from scratch...")
+            print(
+                f"Preprocessed cache not found at {cache_file}. Processing from scratch..."
+            )
             trajectory_dataset = None
-        
+
         # If cache doesn't exist or failed to load, process dataset
         if trajectory_dataset is None:
             print(f"Loading trajectory dataset from {trajectory_dataset_path}...")
@@ -676,22 +750,24 @@ def main():
             if os.path.isdir(trajectory_dataset_path):
                 trajectory_dataset = load_from_disk(trajectory_dataset_path)
             else:
-                trajectory_dataset = load_dataset(trajectory_dataset_path, split="train")
-            
+                trajectory_dataset = load_dataset(
+                    trajectory_dataset_path, split="train"
+                )
+
             # Filter correct samples only
             num_proc = distill_config.get("num_proc", 8)
             print(f"Filtering correct trajectory samples with {num_proc} processes...")
             # trajectory_dataset = trajectory_dataset.filter(lambda x: x["is_correct"], num_proc=num_proc)
             print(f"Loaded {len(trajectory_dataset)} correct trajectory samples")
-            
+
             # Preprocess trajectory dataset: truncate and pad each step to max_length
             pad_token_id = tokenizer.eos_token_id
             mask_token_id = 126336
-            
+
             def preprocess_trajectory_sample(examples):
                 """Preprocess trajectory samples: truncate and pad each step to max_length"""
                 processed_trajectories = []
-                
+
                 for traj in examples["trajectory"]:
                     if traj:
                         padded_traj = []
@@ -707,56 +783,66 @@ def main():
                         processed_trajectories.append(padded_traj)
                     else:
                         processed_trajectories.append([])
-                
+
                 return {
                     "trajectory": processed_trajectories,
                 }
-            
-            print(f"Preprocessing trajectories (truncate/pad to max_length={max_length})...")
+
+            print(
+                f"Preprocessing trajectories (truncate/pad to max_length={max_length})..."
+            )
             trajectory_dataset = trajectory_dataset.map(
                 preprocess_trajectory_sample,
                 batched=True,
                 num_proc=num_proc,
-                desc="Preprocessing trajectories"
+                desc="Preprocessing trajectories",
             )
             print(f"Trajectory preprocessing completed!")
-            
+
             # Save preprocessed dataset to cache
             try:
                 print(f"Saving preprocessed trajectory dataset to cache: {cache_file}")
-                with open(cache_file, 'wb') as f:
+                with open(cache_file, "wb") as f:
                     pickle.dump(trajectory_dataset, f)
                 print(f"Preprocessed cache saved successfully!")
             except Exception as e:
                 print(f"Warning: Failed to save cache: {e}")
-        
-        print(f"Preprocessed trajectory dataset ready with {len(trajectory_dataset)} samples")
+
+        print(
+            f"Preprocessed trajectory dataset ready with {len(trajectory_dataset)} samples"
+        )
     else:
         print(f"No trajectory dataset specified, using random masking")
         trajectory_dataset = None
-    
+
     # 3. Load the original dataset
     dataset = load_dataset("Zigeng/dParallel_LLaDA_Distill_Data", split="train")
-    
+
     # Limit dataset size for testing if max_samples is specified
     max_samples = distill_config.get("max_samples")
     if max_samples is not None and max_samples > 0:
         original_size = len(dataset)
         dataset = dataset.select(range(min(max_samples, original_size)))
         print(f"=" * 80)
-        print(f"[Testing Mode] Limited dataset from {original_size} to {len(dataset)} samples")
-        
+        print(
+            f"[Testing Mode] Limited dataset from {original_size} to {len(dataset)} samples"
+        )
+
         # Also limit trajectory dataset to match
         if trajectory_dataset is not None:
             traj_original_size = len(trajectory_dataset)
-            trajectory_dataset = trajectory_dataset.select(range(min(max_samples, traj_original_size)))
-            print(f"[Testing Mode] Limited trajectory dataset from {traj_original_size} to {len(trajectory_dataset)} samples")
+            trajectory_dataset = trajectory_dataset.select(
+                range(min(max_samples, traj_original_size))
+            )
+            print(
+                f"[Testing Mode] Limited trajectory dataset from {traj_original_size} to {len(trajectory_dataset)} samples"
+            )
         print(f"=" * 80)
-    
+
     # 4. Check tokenized dataset cache
     cache_dir = os.path.join(os.path.dirname(__file__), "..", "cache")
     os.makedirs(cache_dir, exist_ok=True)
-    
+
     # Generate cache key based on dataset configuration
     cache_params = {
         "model_name": config["model"]["name"],
@@ -767,15 +853,17 @@ def main():
     cache_key_str = str(cache_params).encode()
     cache_key = hashlib.md5(cache_key_str).hexdigest()
     cache_file_tokenized = os.path.join(cache_dir, f"tokenized_dataset_{cache_key}.pkl")
-    
+
     # Try to load tokenized dataset from cache
     if os.path.exists(cache_file_tokenized):
         try:
             print(f"=" * 80)
             print(f"Loading tokenized dataset from cache: {cache_file_tokenized}")
-            with open(cache_file_tokenized, 'rb') as f:
+            with open(cache_file_tokenized, "rb") as f:
                 tokenized_dataset = pickle.load(f)
-            print(f"Successfully loaded tokenized dataset with {len(tokenized_dataset)} samples from cache!")
+            print(
+                f"Successfully loaded tokenized dataset with {len(tokenized_dataset)} samples from cache!"
+            )
             print(f"=" * 80)
         except Exception as e:
             print(f"Failed to load tokenized dataset cache: {e}")
@@ -784,7 +872,7 @@ def main():
     else:
         print(f"Tokenized dataset cache not found. Will tokenize from scratch...")
         tokenized_dataset = None
-    
+
     # If cache doesn't exist or failed to load, perform tokenization
     if tokenized_dataset is None:
         # Format each sample, generate the complete text and record the number of tokens in the prompt section
@@ -792,35 +880,45 @@ def main():
             texts = []
             prompt_lengths = []
             full_lengths = []
-            
+
             for question, response in zip(example["question"], example["llm_response"]):
                 # prompt text
                 messages = [{"role": "user", "content": question}]
-                prompt_text = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
-                
+                prompt_text = tokenizer.apply_chat_template(
+                    messages, add_generation_prompt=True, tokenize=False
+                )
+
                 # response text
                 answer_text = response + tokenizer.eos_token
-                
+
                 # complete text
                 full_text = prompt_text + answer_text
                 texts.append(full_text)
-                
+
                 # Calculate the number of tokens in the prompt part
-                prompt_token_ids = tokenizer(prompt_text, add_special_tokens=False)["input_ids"]
+                prompt_token_ids = tokenizer(prompt_text, add_special_tokens=False)[
+                    "input_ids"
+                ]
                 prompt_lengths.append(len(prompt_token_ids))
-                
+
                 # Calculate full text length
-                full_token_ids = tokenizer(full_text, add_special_tokens=False)["input_ids"]
+                full_token_ids = tokenizer(full_text, add_special_tokens=False)[
+                    "input_ids"
+                ]
                 full_lengths.append(len(full_token_ids))
-            
-            return {"text": texts, "prompt_length": prompt_lengths, "full_length": full_lengths}
-        
+
+            return {
+                "text": texts,
+                "prompt_length": prompt_lengths,
+                "full_length": full_lengths,
+            }
+
         print(f"Formatting dataset...")
         formatted_dataset = dataset.map(
             format_example,
             batched=True,
         )
-        
+
         def tokenize_function(examples, indices):
             tokenized = tokenizer(
                 examples["text"],
@@ -829,49 +927,49 @@ def main():
                 max_length=distill_config.get("max_length", 512),
                 add_special_tokens=False,
             )
-            
+
             tokenized["prompt_lengths"] = examples["prompt_length"]
             tokenized["full_lengths"] = examples["full_length"]
-            
+
             # Store original dataset index for dynamic trajectory loading during training
             tokenized["sample_idx"] = list(indices)
-            
+
             return tokenized
-        
+
         print(f"Tokenizing dataset...")
         tokenized_dataset = formatted_dataset.map(
             tokenize_function,
             batched=True,
             with_indices=True,
         )
-        
+
         # Save tokenized dataset to cache
         try:
             print(f"Saving tokenized dataset to cache: {cache_file_tokenized}")
-            with open(cache_file_tokenized, 'wb') as f:
+            with open(cache_file_tokenized, "wb") as f:
                 pickle.dump(tokenized_dataset, f)
             print(f"Tokenized dataset cache saved successfully!")
         except Exception as e:
             print(f"Warning: Failed to save tokenized dataset cache: {e}")
-    
+
     from dataclasses import dataclass
     from typing import Dict, List, Any
-    
+
     @dataclass
     class MaskDiffusionDataCollator:
         tokenizer: Any
         max_length: int = 512
-        
+
         def __call__(self, features: List[Dict[str, Any]]) -> Dict[str, torch.Tensor]:
             input_ids = [torch.tensor(f["input_ids"]) for f in features]
             prompt_lengths = [f["prompt_lengths"] for f in features]
             full_lengths = [f["full_lengths"] for f in features]
             sample_indices = [f["sample_idx"] for f in features]
-            
+
             target_length = self.max_length
-            
+
             pad_token_id = self.tokenizer.eos_token_id
-            
+
             # right padding
             padded_input_ids = []
             for ids in input_ids:
@@ -879,28 +977,31 @@ def main():
                 if current_length < target_length:
                     # Right padding with EOS token
                     padding_length = target_length - current_length
-                    padded_ids = torch.cat([
-                        ids,
-                        torch.full((padding_length,), pad_token_id, dtype=ids.dtype)
-                    ])
+                    padded_ids = torch.cat(
+                        [
+                            ids,
+                            torch.full(
+                                (padding_length,), pad_token_id, dtype=ids.dtype
+                            ),
+                        ]
+                    )
                 else:
                     # Truncate to target_length
                     padded_ids = ids[:target_length]
-                
+
                 padded_input_ids.append(padded_ids)
-            
+
             batch = {
                 "input_ids": torch.stack(padded_input_ids),
                 "prompt_lengths": torch.tensor(prompt_lengths, dtype=torch.long),
                 "full_lengths": torch.tensor(full_lengths, dtype=torch.long),
                 "sample_idx": torch.tensor(sample_indices, dtype=torch.long),
             }
-            
+
             return batch
-    
+
     data_collator_fixed = MaskDiffusionDataCollator(
-        tokenizer=tokenizer,
-        max_length=distill_config.get("max_length", 512)
+        tokenizer=tokenizer, max_length=distill_config.get("max_length", 512)
     )
 
     # 5. Create trainer and train
@@ -909,8 +1010,12 @@ def main():
 
     # Validate progressive_block_sizes length
     if len(progressive_block_sizes) != num_epochs:
-        print(f"Warning: progressive_block_sizes length ({len(progressive_block_sizes)}) != num_epochs ({num_epochs})")
-        print(f"Using last block size ({progressive_block_sizes[-1]}) for remaining epochs")
+        print(
+            f"Warning: progressive_block_sizes length ({len(progressive_block_sizes)}) != num_epochs ({num_epochs})"
+        )
+        print(
+            f"Using last block size ({progressive_block_sizes[-1]}) for remaining epochs"
+        )
         progressive_block_sizes = progressive_block_sizes + [
             progressive_block_sizes[-1]
         ] * (num_epochs - len(progressive_block_sizes))
@@ -935,8 +1040,12 @@ def main():
 
     print(f"Training with progressive block sizes: {trainer.progressive_block_sizes}")
     print(f"Starting with block size: {trainer.current_block_size}")
-    print(f"Progressive mask ratio: [{trainer.min_mask_ratio}, {trainer.max_mask_ratio}]")
-    print(f"Temperature: {trainer.temperature}, Entropy weight: {trainer.entropy_weight}")
+    print(
+        f"Progressive mask ratio: [{trainer.min_mask_ratio}, {trainer.max_mask_ratio}]"
+    )
+    print(
+        f"Temperature: {trainer.temperature}, Entropy weight: {trainer.entropy_weight}"
+    )
 
     # 6. start training
     trainer.train()

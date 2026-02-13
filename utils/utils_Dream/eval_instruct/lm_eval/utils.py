@@ -475,7 +475,6 @@ def load_yaml_config(yaml_path=None, yaml_config=None, yaml_dir=None, mode="full
             raise ValueError("yaml_path must be provided if mode is 'full'.")
         # Attach yaml_path to the import function so that it can be used later
         constructor_fn = functools.partial(import_function, yaml_path=Path(yaml_path))
-
     loader = yaml.CLoader if yaml.__with_libyaml__ else yaml.FullLoader
     # Add the import_function constructor to the YAML loader
     yaml.add_constructor("!function", constructor_fn, Loader=loader)
@@ -487,7 +486,6 @@ def load_yaml_config(yaml_path=None, yaml_config=None, yaml_dir=None, mode="full
         yaml_dir = os.path.dirname(yaml_path)
 
     assert yaml_dir is not None
-
     if "include" in yaml_config:
         include_path = yaml_config["include"]
         del yaml_config["include"]

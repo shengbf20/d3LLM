@@ -230,6 +230,7 @@ class TaskManager:
         if yaml_path == -1:
             return {}
         else:
+            print("error here", yaml_path)
             return utils.load_yaml_config(yaml_path, mode="full")
 
     def _get_tasklist(self, name):
@@ -285,6 +286,7 @@ class TaskManager:
                     config["metadata"] = config.get("metadata", {})
                 task_object = ConfigurableTask(config=config)
 
+
             return {task: task_object}
 
         def _get_group_and_subtask_from_config(
@@ -314,6 +316,7 @@ class TaskManager:
 
             group_config = {k: v for k, v in config.items() if k in GROUP_ONLY_KEYS}
             return group_config, _update_config
+    
 
         if isinstance(name_or_config, str):
             if update_config is not None:
@@ -322,9 +325,12 @@ class TaskManager:
             elif self._name_is_task(name_or_config) or self._name_is_python_task(
                 name_or_config
             ):
+                print("case 2")
                 task_config = self._get_config(name_or_config)
+                print("case 3")
                 return _load_task(task_config, task=name_or_config)
             else:
+                print("that's it")
                 subtask_list = self._get_tasklist(name_or_config)
                 if subtask_list == -1:
                     group_config = self._get_config(name_or_config)
@@ -623,18 +629,22 @@ def get_task_dict(
         raise TypeError(
             f"Expected a 'str' or 'list' but received {type(task_name_list)}."
         )
+    print("ENTER GET TASK DICT2")
 
     string_task_name_list = [task for task in task_name_list if isinstance(task, str)]
     others_task_name_list = [
         task for task in task_name_list if not isinstance(task, str)
     ]
     if len(string_task_name_list) > 0:
+        print(string_task_name_list)
+        print(task_manager)
         if task_manager is None:
             task_manager = TaskManager()
 
         task_name_from_string_dict = task_manager.load_task_or_group(
             string_task_name_list
         )
+    print("ENTER GET TASK DICT3")
 
     for task_element in others_task_name_list:
         if isinstance(task_element, dict):
@@ -648,11 +658,14 @@ def get_task_dict(
                 **task_name_from_object_dict,
                 get_task_name_from_object(task_element): task_element,
             }
+    print("ENTER GET TASK DICT4")
 
     if not set(task_name_from_string_dict.keys()).isdisjoint(
         set(task_name_from_object_dict.keys())
     ):
         raise ValueError
+
+    print("last part")
 
     final_task_dict = {
         **task_name_from_string_dict,
