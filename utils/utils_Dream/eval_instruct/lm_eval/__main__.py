@@ -429,8 +429,6 @@ def cli_evaluate(args: Union[argparse.Namespace, None] = None) -> None:
         cache_requests=args.cache_requests
     )
 
-    print("####################################over11")
-
     results = evaluator.simple_evaluate(
         model=args.model,
         model_args=args.model_args,

@@ -17,6 +17,12 @@ import hashlib
 import subprocess
 from ast import literal_eval
 
+# 修改
+# 强制禁用 DeepSpeed 的反向传播参数统计检查
+# os.environ["DEEPSPEED_SKIP_BACKWARD_COUNT"] = "1"
+# 强制 WandB 进入离线模式，防止交互阻塞
+# os.environ["WANDB_MODE"] = "offline"
+
 
 def load_config(config_path: str) -> Dict[str, Any]:
     """Loading a YAML Configuration File"""
