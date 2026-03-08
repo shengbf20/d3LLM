@@ -18,5 +18,5 @@ accelerate launch \
     --confirm_run_unsafe_code \
     --model llada_dist \
     --model_args "model_path=d3LLM/d3LLM_LLaDA,gen_length=256,steps=256,block_length=32,show_speed=True,threshold=0.4,task=mbpp,generation_method=generate_multi_block_kv_cache,cache_delay_iter=1,refresh_interval=10000,block_add_threshold=0.1,decoded_token_threshold=0.95,early_stop=True" \
-    --output_path ./evals_results/d3llm/mbpp-final-check \
+    --output_path ./eval_results/d3llm/mbpp-final-check \
     --log_samples

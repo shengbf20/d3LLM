@@ -235,8 +235,6 @@ def simple_evaluate(
         eval_logger.info("Using pre-initialized model")
         lm = model
 
-    print("ok4")
-
     if use_cache is not None:
         eval_logger.info(f"Using cache at {use_cache + '_rank' + str(lm.rank) + '.db'}")
         lm = lm_eval.api.model.CachingLM(
@@ -259,14 +257,10 @@ def simple_evaluate(
         ) | (metadata or {})
         task_manager = TaskManager(metadata=metadata)
 
-    print("ok4.1")
-
     task_dict = get_task_dict(
         tasks,
         task_manager,
     )
-
-    print("ok5")
 
     # helper function to recursively apply config overrides to leaf subtasks, skipping their constituent groups.
     # (setting of num_fewshot ; bypassing metric calculation ; setting fewshot seed)
@@ -323,8 +317,6 @@ def simple_evaluate(
 
     task_dict = _adjust_config(task_dict)
 
-    print("ok6")
-
     if check_integrity:
         run_task_tests(task_list=tasks)
 
@@ -338,8 +330,6 @@ def simple_evaluate(
             else None,
             fewshot_as_multiturn=fewshot_as_multiturn,
         )
-
-    print("we are here")
 
     results = evaluate(
         lm=lm,

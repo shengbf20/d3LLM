@@ -126,7 +126,14 @@ def prepare_model(config: Dict[str, Any]):
         print("=" * 80)
         print("LoRA is disabled. Training full model.")
         print("=" * 80)
-    
+    '''
+    if config["model"].get("gradient_checkpointing", True):
+        print("Enabling gradient checkpointing...")
+        model.gradient_checkpointing_enable()
+        # 针对某些模型，可能还需要下面这一行来确保输出有梯度
+        if hasattr(model, "enable_input_require_grads"):
+            model.enable_input_require_grads()
+    '''
     return model, tokenizer
 
 

@@ -7,8 +7,10 @@ model:
 training:
     output_dir: "output_model/d3LLM_DREAM"
     num_train_epochs: 3
-    gradient_accumulation_steps: 4
-    per_device_train_batch_size: 4
+    # gradient_accumulation_steps: 4
+    gradient_accumulation_steps: 16
+    # per_device_train_batch_size: 4
+    per_device_train_batch_size: 1
     logging_steps: 10
     learning_rate: 0.00002
     weight_decay: 0.01
@@ -27,8 +29,10 @@ training:
 # LoRA configuration (optional, disabled by default)
 lora:
     enabled: true # Set to true to enable LoRA training
-    r: 256
-    lora_alpha: 256
+    r: 128
+    lora_alpha: 128
+    #r: 256
+    #lora_alpha: 256
     target_modules:
         - "q_proj"
         - "k_proj"
