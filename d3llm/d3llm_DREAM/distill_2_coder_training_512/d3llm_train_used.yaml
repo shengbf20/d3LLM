@@ -1,0 +1,53 @@
+distillation:
+  entropy_weight: 1.0
+  max_length: 1000
+  max_mask_ratio: 0.8
+  max_samples: null
+  min_mask_ratio: 0.0
+  num_proc: 32
+  progressive_block_sizes:
+  - 16
+  - 24
+  - 32
+  temperature: 0.5
+  trajectory_dataset_path: /home/u-shengbf/Codes/d3LLM/trajectory_output_dream_coder_32_multi_try_512_120k/trajectory_dataset
+  use_blockwise_loss: true
+  use_complementary_loss: false
+  use_naive_random_mask: false
+lora:
+  bias: none
+  enabled: false
+  lora_alpha: 16
+  lora_dropout: 0.0
+  r: 16
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+  task_type: CAUSAL_LM
+model:
+  name: Dream-org/Dream-Coder-v0-Instruct-7B
+  torch_dtype: bfloat16
+  trust_remote_code: true
+training:
+  bf16: true
+  gradient_accumulation_steps: 4
+  group_by_length: false
+  learning_rate: 2.0e-06
+  logging_first_step: true
+  logging_steps: 10
+  lr_scheduler_type: cosine
+  max_grad_norm: 1
+  num_train_epochs: 3
+  optim: adamw_torch
+  output_dir: output_model/d3LLM_DREAM_Coder
+  per_device_train_batch_size: 4
+  report_to: wandb
+  run_name: d3llm_dream_coder_training
+  save_strategy: epoch
+  warmup_ratio: 0.05
+  weight_decay: 0.01

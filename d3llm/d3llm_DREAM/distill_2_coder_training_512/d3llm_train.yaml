@@ -42,7 +42,7 @@ lora:
     task_type: "CAUSAL_LM"
 
 distillation:
-    trajectory_dataset_path: "~/Codes/d3LLM/trajectory_output_dream_coder_32_multi_try_512_120k/trajectory_dataset"
+    trajectory_dataset_path: "/home/u-shengbf/Codes/d3LLM/trajectory_output_dream_coder_32_multi_try_512_120k/trajectory_dataset"
     max_length: 1000 # Maximum sequence length for training, 432 + 508 + 60 = 1000, 60 is reserved length for template
     max_samples: null # Maximum number of samples for training (null = use all data, set to e.g. 1000 for quick testing)
     use_blockwise_loss: true # If true: compute loss only on one block; if false: entire response

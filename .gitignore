@@ -31,3 +31,7 @@ env/
 
 # 5. 忽略数据文件
 data/
+output_model/
+wandb/
+d3LLM/cache/*.pkl
+__pycache__/
