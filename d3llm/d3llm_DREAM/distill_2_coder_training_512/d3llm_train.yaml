@@ -10,7 +10,7 @@ training:
     gradient_accumulation_steps: 4
     per_device_train_batch_size: 4
     logging_steps: 10
-    learning_rate: 0.000002
+    learning_rate: 0.000002 # 非常保守的微调学习率
     weight_decay: 0.01
     bf16: True
     optim: "adamw_torch"
@@ -26,9 +26,9 @@ training:
 
 # LoRA configuration (optional, disabled by default)
 lora:
-    enabled: false # Set to true to enable LoRA training
+    enabled: true # Set to true to enable LoRA training
     r: 16
-    lora_alpha: 16
+    lora_alpha: 32 # 16
     target_modules:
         - "q_proj"
         - "k_proj"
@@ -41,16 +41,16 @@ lora:
     bias: "none"
     task_type: "CAUSAL_LM"
 
-distillation:
+distillation: # 蒸馏核心策略
     trajectory_dataset_path: "/home/u-shengbf/Codes/d3LLM/trajectory_output_dream_coder_32_multi_try_512_120k/trajectory_dataset"
     max_length: 1000 # Maximum sequence length for training, 432 + 508 + 60 = 1000, 60 is reserved length for template
     max_samples: null # Maximum number of samples for training (null = use all data, set to e.g. 1000 for quick testing)
     use_blockwise_loss: true # If true: compute loss only on one block; if false: entire response
     use_naive_random_mask: false # If true: use naive random masking baseline instead of trajectory selection
     use_complementary_loss: false # If true: add complementary CE loss (dParallel style)
-    progressive_block_sizes: [16, 24, 32] # Block sizes for each epoch
+    progressive_block_sizes: [16, 24, 32] # Block sizes for each epoch 随着epoch增加，block size逐渐增加
     min_mask_ratio: 0.0 # Min mask ratio for progressive training
     max_mask_ratio: 0.8 # Max mask ratio for progressive training
-    temperature: 0.5
-    entropy_weight: 1.0
-    num_proc: 32
+    temperature: 0.5 # 温度较低时，模型更倾向于选择难度较高的轨迹
+    entropy_weight: 1.0 # 熵权重
+    num_proc: 32 # 进程数

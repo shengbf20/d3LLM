@@ -132,7 +132,7 @@ def generate_teacher_model_trajectory(
 ):
     """Generate trajectory for DREAM teacher model with block-wise diffusion decoding"""
     
-    # Bind generation methods to model
+    # Bind generation methods to model 把DreamGenerationMixin中的方法挂到model上
     from d3llm.d3llm_DREAM.d3llm_dream_generate_util import DreamGenerationMixin
     if not hasattr(model, '_sample_original'):
         model.diffusion_generate = types.MethodType(DreamGenerationMixin.diffusion_generate, model)
@@ -145,7 +145,7 @@ def generate_teacher_model_trajectory(
         # _expand_inputs_for_generation is a staticmethod, so we assign it directly
         model._expand_inputs_for_generation = DreamGenerationMixin._expand_inputs_for_generation
     
-    # Create custom _sample method that records trajectory
+    # Create custom _sample method that records trajectory 创建空的trajectory = []
     trajectory = []
     
     def _sample_with_trajectory(
@@ -153,8 +153,8 @@ def generate_teacher_model_trajectory(
         input_ids: torch.LongTensor,
         attention_mask: Optional[torch.LongTensor],
         generation_config,
-        threshold: Optional[float] = 0.5,
-        block_length: Optional[int] = 32,
+        threshold: Optional[float] = 0.5, # 阈值，默认0.5     # Optional[T]: 参数要么是 T 类型，要么是 None
+        block_length: Optional[int] = 32, # 块大小
     ):
         # init values
         output_history = generation_config.output_history
@@ -195,18 +195,18 @@ def generate_teacher_model_trajectory(
             )
         else:
             tok_idx = None
-            attention_mask = "full"
+            attention_mask = "full" # 原本没有padding，采用全注意力
 
         # Process each block
         i = 0
-        for num_block in range(num_blocks):
-            
+        for num_block in range(num_blocks): # 逐个block填充
+            # 定义当前block的边界
             current_block_start = input_ids.shape[1] + num_block * block_length
             current_block_end = current_block_start + block_length
                 
             while True:  
                 i += 1  
-                mask_index = (x == mask_token_id_val)      
+                mask_index = (x == mask_token_id_val) # 找当前序列所有[MASK]的位置 
 
                 model_output = self(x, attention_mask, tok_idx)
 
@@ -224,9 +224,10 @@ def generate_teacher_model_trajectory(
                     x_ = torch.zeros_like(x, device=self.device, dtype=torch.long) + mask_token_id_val
                     full_entropy = torch.full_like(x, torch.inf, device=self.device, dtype=logits.dtype)
                     
-                    x_[mask_index] = x0.clone()
+                    x_[mask_index] = x0.clone() # x0 是模型在这些位置上的采样预测
                     full_entropy[mask_index] = entropy
-                    
+
+                    # 当前block中剩余 [MASK] 的数量
                     current_transfer_tokens = (x[:, current_block_start:current_block_end] == mask_token_id_val).sum()
                     
                     # Select tokens with lowest entropy (high certainty)
@@ -234,20 +235,21 @@ def generate_teacher_model_trajectory(
                     transfer_index = torch.zeros_like(x, device=x.device, dtype=torch.bool)
                     
                     select_index = select_index.to(x.device)
-                    transfer_index[0, select_index[0]] = True
+                    transfer_index[0, select_index[0]] = True # batch_size=1？第一个必然更新
                     for k in range(1, current_transfer_tokens):
-                        # Only decode tokens with entropy below threshold
+                        # Only decode tokens with entropy below threshold # 只解码threshould阈值之下的
                         if selected_entropy[0, k] < threshold:
                             transfer_index[0, select_index[0, k]] = True
                         else:
                             transfer_index[0, select_index[0, k]] = False
-                    x[transfer_index] = x_[transfer_index].clone()
+                    x[transfer_index] = x_[transfer_index].clone() # 用预测token覆盖x中的[MASK]
+                    # transfer_index为bool数组，与x等长，且对应位置为1的index就是本轮更新的token
 
                 # Store trajectory after each step
-                trajectory.append(x.clone())
+                trajectory.append(x.clone()) # 直接保存x -- 整条记录的快照
 
                 if (x[:, current_block_start:current_block_end] == mask_token_id_val).sum() == 0:
-                    break
+                    break # block完成条件：当前block中不再有 [MASK]
         
         from d3llm.d3llm_DREAM.d3llm_dream_generate_util import DreamModelOutput
         if return_dict_in_generate:
@@ -257,7 +259,7 @@ def generate_teacher_model_trajectory(
     
     # Temporarily replace _sample method
     original_sample = model._sample_original
-    model._sample = types.MethodType(_sample_with_trajectory, model)
+    model._sample = types.MethodType(_sample_with_trajectory, model) # 调用上面的内部函数
     
     try:
         # Generate with trajectory recording
@@ -318,7 +320,7 @@ def main(
     dataset = load_dataset("Zigeng/dParallel_Dream_Distill_Data", split="train")
     # dataset = load_dataset("d3LLM/Ling-Coder-dParallel-merged-512-120k", split="train")
 
-    # Apply max_data_num limit
+    # Apply max_data_num limit 如果max_data_num大于0，则限制数据集的样本数量
     if max_data_num > 0:
         end_idx = min(end_idx, start_idx + max_data_num)
 
@@ -328,27 +330,27 @@ def main(
     
     for idx in tqdm(
         range(start_idx, min(end_idx, len(dataset))), desc="Generating trajectories"
-    ):
+    ): 
         sample = dataset[idx]
-        prompt_text = sample["question"]
-        ground_truth = sample.get("gt_answer", None)
+        prompt_text = sample["question"] # 问题
+        ground_truth = sample.get("gt_answer", None) # 真实答案
 
         # Prepare messages for chat template
         messages = [
             {"role": "user", "content": prompt_text}
         ]
         
-        # Apply chat template
+        # Apply chat template 将问题转换为token id
         inputs = tokenizer.apply_chat_template(
             messages, return_tensors="pt", return_dict=True, add_generation_prompt=True
         )
-        input_ids = inputs.input_ids.to(device=device)
-        attention_mask = inputs.attention_mask.to(device=device)
+        input_ids = inputs.input_ids.to(device=device) # token id
+        attention_mask = inputs.attention_mask.to(device=device) # attention mask
         
-        # Store prompt_ids as list
+        # Store prompt_ids as list 将token id转换为list
         prompt_ids = input_ids[0].cpu().tolist()
 
-        # Retry mechanism: try up to 5 times if answer is incorrect
+        # Retry mechanism: try up to 5 times if answer is incorrect 如果答案不正确，则尝试5次
         # Temperature increases: 0.0, 0.1, 0.2, 0.3, 0.4
         max_attempts = 5
         for attempt in range(max_attempts):
@@ -365,7 +367,7 @@ def main(
                 block_length=block_length,
                 temperature=current_temperature,
                 threshold=-float('inf'),
-            )
+            ) # 输出：final_output模型输出、trajectory-优化对象！、nfe
 
             # Decode generated text and check correctness
             generated_text = tokenizer.decode(final_output[0], skip_special_tokens=True)
@@ -385,7 +387,7 @@ def main(
                 "idx": idx,
                 "question": prompt_text,
                 "prompt_ids": prompt_ids,
-                "trajectory": [traj[0].cpu().tolist() for traj in trajectory],
+                "trajectory": [traj[0].cpu().tolist() for traj in trajectory], # 优化存储对象
                 "final_output": final_output[0].cpu().tolist(),
                 "generated_text": generated_text,
                 "llm_answer": llm_answer,

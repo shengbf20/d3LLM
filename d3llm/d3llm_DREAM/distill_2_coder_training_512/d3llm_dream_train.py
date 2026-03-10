@@ -134,8 +134,8 @@ def select_trajectory_by_ratio(trajectories, mask_ratio, mask_token_id, block_st
     """Select the trajectory step with mask ratio closest to target mask ratio in the current block
     
     Args:
-        trajectories: List of trajectory steps (each step is a full sequence)
-        mask_ratio: Target mask ratio [0, 1]
+        trajectories: List of trajectory steps (each step is a full sequence) 老师的trajectory序列列表
+        mask_ratio: Target mask ratio [0, 1] 目标掩码比例
         mask_token_id: ID of the mask token (not used, kept for API compatibility)
         block_start: Start index of current block
         block_end: End index of current block
@@ -148,12 +148,12 @@ def select_trajectory_by_ratio(trajectories, mask_ratio, mask_token_id, block_st
     
     # Trajectories are ordered by denoising steps (from fully masked to clean)
     # Calculate the target number of unmasked tokens in the current block
-    block_length = block_end - block_start
-    num_unmasked = int((1 - mask_ratio) * block_length)
+    block_length = block_end - block_start # 当前block长度
+    num_unmasked = int((1 - mask_ratio) * block_length) # 未掩码数量
     
     # Map to trajectory index: earlier steps have more masks
-    # index = block_start + number of unmasked tokens so far
-    target_idx = block_start + num_unmasked
+    # index = block_start + number of unmasked tokens so far 粗糙？
+    target_idx = block_start + num_unmasked # 编号 = 已有数量 + 未掩码数量
     target_idx = min(target_idx, len(trajectories) - 1)
     
     return trajectories[target_idx]
@@ -218,6 +218,7 @@ def forward_process_with_trajectory(
         
         # Get trajectory or use random masking
         traj_fn = naive_random_mask if use_naive_random_mask else select_trajectory_by_ratio
+        # select_trajectory_by_ratio的作用：选出一个mask比例最接近目标mask_ratio的step
         traj_step = traj_fn(
             trajectory_batch[i], mask_ratio, mask_token_id, mask_start - prompt_len, mask_end - prompt_len
         )
@@ -225,8 +226,8 @@ def forward_process_with_trajectory(
         # Extract or generate seg_mask
         seg_len = mask_end - mask_start
         if traj_step is not None:
-            traj_tensor = torch.tensor(traj_step, device=device, dtype=torch.long)
-            seg_mask = (traj_tensor[mask_start:mask_end] == mask_token_id)
+            traj_tensor = torch.tensor(traj_step, device=device, dtype=torch.long) # 把这一帧的token序列转成tensor，方便按位置索引
+            seg_mask = (traj_tensor[mask_start:mask_end] == mask_token_id) # 得到长度为seg_len的bool向量：True 位置还未解码，False 已经解码，让学生看到
         else:
             p_mask = (1 - eps) * mask_ratio + eps
             seg_mask = torch.rand(seg_len, device=device) < p_mask
@@ -241,6 +242,7 @@ def forward_process_with_trajectory(
         # print(f"[Debug] sample {i}, len trajectory_tensor: {len(traj_tensor)}")
 
         # Apply mask (same logic as dream_train.py)
+        # 让学生在“与 teacher 相似的局部解码状态”下去预测被遮住的 token
         masked_indices[i, mask_start:mask_end] = seg_mask
         if use_complementary_loss:
             masked_indices_rev[i, mask_start:mask_end] = ~seg_mask
@@ -251,12 +253,14 @@ def forward_process_with_trajectory(
         if use_complementary_loss:
             noisy_batch_rev[i, mask_start:mask_end] = torch.where(
                 masked_indices_rev[i, mask_start:mask_end], mask_token_id, input_ids[i, mask_start:mask_end]
-            )
+            ) # 构造噪声输入
         
-        # Mask future tokens
+        # Mask future tokens 后面没有轮到的位置全部[MASK]
         noisy_batch[i, mask_end:l] = mask_token_id
         if use_complementary_loss:
             noisy_batch_rev[i, mask_end:l] = mask_token_id
+
+        # noise_batch为主样本，noise_batch_rev为互补样本
 
 
         # print(f"[Debug] sample {i}, total length:{l}")
@@ -272,6 +276,8 @@ def forward_process_with_trajectory(
     if use_complementary_loss:
         return noisy_batch, noisy_batch_rev, masked_indices, masked_indices_rev
     return noisy_batch, masked_indices
+    # noisy_batch形状：[batch_size, seq_len]，每个位置要么是原始token，要么被替换为[MASK]
+    # masked_indices形状：[batch_size, seq_len] True表示被mask，False表示可见或不参与mask
 
 
 class DLMTrainer(Trainer):
@@ -428,7 +434,8 @@ class DLMTrainer(Trainer):
         prompt_lengths = inputs["prompt_lengths"]
         sample_indices = inputs["sample_idx"]
         
-        # Dynamically load trajectories from trajectory_dataset based on sample_idx
+        # Dynamically load trajectories from trajectory_dataset based on sample_idx 
+        # 按样本索引取出teacher轨迹（token id）
         trajectories = []
         for idx in sample_indices.cpu().tolist():
             if self.trajectory_dataset is not None and idx < len(self.trajectory_dataset):
@@ -442,7 +449,7 @@ class DLMTrainer(Trainer):
         current_mask_ratio = random.uniform(current_mask_ratio, self.max_mask_ratio)
         current_block_size = self.get_current_block_size()
         
-        # Forward masking with trajectories
+        # Forward masking with trajectories key 前向传播过程
         if self.use_complementary_loss:
             noisy_batch, noisy_batch_rev, masked_indices, masked_indices_rev = forward_process_with_trajectory(
                 input_ids, prompt_lengths, trajectories,

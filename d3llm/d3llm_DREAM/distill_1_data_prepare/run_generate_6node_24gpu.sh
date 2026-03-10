@@ -32,6 +32,7 @@ STEPS=512
 GEN_LENGTH=512
 BLOCK_LENGTH=32
 OUTPUT_DIR="trajectory_data_dream_32"
+# 最终数据集应该位于/home/u-shengbf/Codes/d3LLM/trajectory_data_dream_32/trajectory_dataset
 MAX_DATA_NUM=-1
 
 # Change to workspace directory
