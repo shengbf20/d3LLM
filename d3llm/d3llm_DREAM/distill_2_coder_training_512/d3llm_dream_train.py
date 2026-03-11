@@ -449,7 +449,7 @@ class DLMTrainer(Trainer):
         current_mask_ratio = random.uniform(current_mask_ratio, self.max_mask_ratio)
         current_block_size = self.get_current_block_size()
         
-        # Forward masking with trajectories key 前向传播过程
+        # Forward masking with trajectories key 前向传播过程 调用了 forward_process_with_trajectory
         if self.use_complementary_loss:
             noisy_batch, noisy_batch_rev, masked_indices, masked_indices_rev = forward_process_with_trajectory(
                 input_ids, prompt_lengths, trajectories,

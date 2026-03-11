@@ -17,7 +17,7 @@ accelerate launch \
     --device cuda \
     --batch_size 1 \
     --num_fewshot 4 \
-    --output_path ./eval_results/mbpp/d3llm_final_results \
+    --output_path ./evals_results/mbpp/d3llm_final_results \
     --log_samples \
     --confirm_run_unsafe_code \
     --apply_chat_template

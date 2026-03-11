@@ -230,7 +230,6 @@ class TaskManager:
         if yaml_path == -1:
             return {}
         else:
-            print("error here", yaml_path)
             return utils.load_yaml_config(yaml_path, mode="full")
 
     def _get_tasklist(self, name):
@@ -325,12 +324,9 @@ class TaskManager:
             elif self._name_is_task(name_or_config) or self._name_is_python_task(
                 name_or_config
             ):
-                print("case 2")
                 task_config = self._get_config(name_or_config)
-                print("case 3")
                 return _load_task(task_config, task=name_or_config)
             else:
-                print("that's it")
                 subtask_list = self._get_tasklist(name_or_config)
                 if subtask_list == -1:
                     group_config = self._get_config(name_or_config)

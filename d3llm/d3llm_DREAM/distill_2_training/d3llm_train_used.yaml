@@ -44,7 +44,7 @@ training:
   max_grad_norm: 1
   num_train_epochs: 3
   optim: adamw_torch
-  output_dir: output_model/d3LLM_DREAM
+  output_dir: /home/u-shengbf/Codes/d3LLM/output_model/d3LLM_DREAM
   per_device_train_batch_size: 4
   report_to: wandb
   run_name: d3llm_dream_training
